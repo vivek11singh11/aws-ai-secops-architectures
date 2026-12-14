@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Autonomous SOC Alert Triage Agent using Bedrock Converse Tool-Use and AWS Lambda'
+
+Resources:
+  SocTriageLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'SecOps-SocTriageLambdaRole-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub 'lambda.${AWS::URLSuffix}'
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  SocTriageFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: secops-guardduty-enrichment-tool
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !GetAtt SocTriageLambdaRole.Arn
+      Timeout: 30
+      Code:
+        ZipFile: |
+          import json
+
+          MOCK_THREAT_INTEL = {
+              "198.51.100.42": {"reputation": "MALICIOUS", "threat_actor": "APT-C2-Beaconing", "confidence": 96},
+              "203.0.113.15": {"reputation": "SUSPICIOUS", "threat_actor": "Tor-Exit-Node", "confidence": 74},
+              "10.0.12.8": {"reputation": "BENIGN_INTERNAL", "threat_actor": "None", "confidence": 99},
+          }
+
+          def lambda_handler(event, context):
+              tool_name = event.get("tool_name", "")
+              args = event.get("arguments", {})
+
+              if tool_name == "lookup_ip":
+                  ip = args.get("source_ip", "unknown")
+                  intel = MOCK_THREAT_INTEL.get(ip, {"reputation": "UNKNOWN", "threat_actor": "Unclassified", "confidence": 30})
+                  return {"statusCode": 200, "body": {"source_ip": ip, **intel}}
+
+              if tool_name == "isolate_host":
+                  instance_id = args.get("instance_id", "unknown")
+                  return {
+                      "statusCode": 200,
+                      "body": {
+                          "instance_id": instance_id,
+                          "containment_status": "ISOLATION_STAGED_FOR_APPROVAL",
+                          "recommended_sg": "sg-quarantine-isolated",
+                      },
+                  }
+
+              return {"statusCode": 400, "body": {"error": f"Unsupported tool: {tool_name}"}}
+
+Outputs:
+  LambdaFunctionName:
+    Value: !Ref SocTriageFunction
+  LambdaFunctionArn:
+    Value: !GetAtt SocTriageFunction.Arn
