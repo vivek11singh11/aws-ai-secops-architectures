@@ -1,0 +1,16 @@
+﻿# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# AWS Credentials & Local State
+.env
+*.pem
+*.key
+.aws/
+
+# Generated Lab Data (Keep sample-data folder via .gitkeep only)
+**/sample-data/*.csv
+**/sample-data/*.json
+!**/sample-data/.gitkeep

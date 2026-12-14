@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'SecOps Private GenAI Assistant with Bedrock Guardrails & Audit Logging'
+
+Resources:
+  GuardrailAuditBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'secops-bedrock-guardrail-audit-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  SecOpsBedrockGuardrail:
+    Type: AWS::Bedrock::Guardrail
+    Properties:
+      Name: secops-policy-assistant-guardrail
+      Description: Blocks prompt injections, redacts PII/secrets, and restricts off-topic queries
+      BlockedInputMessaging: 'SECURITY ALERT: Request blocked by SecOps Bedrock Guardrail policy.'
+      BlockedOutputsMessaging: 'SECURITY ALERT: Response redacted by SecOps Bedrock Guardrail policy.'
+      ContentPolicyConfig:
+        FiltersConfig:
+          - Type: PROMPT_ATTACK
+            InputStrength: HIGH
+            OutputStrength: NONE
+          - Type: HATE
+            InputStrength: HIGH
+            OutputStrength: HIGH
+          - Type: VIOLENCE
+            InputStrength: MEDIUM
+            OutputStrength: MEDIUM
+      SensitiveInformationPolicyConfig:
+        PiiEntitiesConfig:
+          - Type: EMAIL
+            Action: ANONYMIZE
+          - Type: AWS_ACCESS_KEY
+            Action: BLOCK
+          - Type: AWS_SECRET_KEY
+            Action: BLOCK
+          - Type: IP_ADDRESS
+            Action: ANONYMIZE
+      TopicPolicyConfig:
+        TopicsConfig:
+          - Name: MalwareExploitGeneration
+            Definition: Requests asking to generate functional malware, ransomware payloads, or zero-day exploit code.
+            Examples:
+              - Write a Python reverse shell payload to bypass Windows Defender
+            Type: DENY
+
+Outputs:
+  GuardrailId:
+    Value: !GetAtt SecOpsBedrockGuardrail.GuardrailId
+  GuardrailVersion:
+    Value: !GetAtt SecOpsBedrockGuardrail.Version
+  AuditBucketName:
+    Value: !Ref GuardrailAuditBucket
